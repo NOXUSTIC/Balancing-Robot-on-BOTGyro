@@ -335,13 +335,38 @@ BT 1/0 = BOTGyro bias tracking (saved). Status line "#imu mount roll .. YX .. tr
 - Remaining gap after LV: accel X offset error / sensor twist; a 6-pose accel calibration (sensor off the robot) would tighten it.
 Kept: LV 1.41 deg, YX -0.0104, BT ON.
 
-## Allan variance test (tools ready 2026-12-09, test not run yet)
+## Allan variance test
 Measures the gyro's own noise (ARW, deg/sqrt(h)) and bias instability (deg/h): the numbers for comparing
-BOTGyro against the MPU6050 / BNO086 datasheets. The firmware command AV 1/0 streams raw gyro at full rate over Wi-Fi.
+BOTGyro against the MPU6050 / BNO086. The firmware streams every raw gyro sample (224 Hz):
+AV 2 over the USB cable (no losses, used by default when the robot is plugged in), AV 1 over Wi-Fi, AV 0 stops.
 How to run it: double-click **Robot Allan Test** on the desktop (= Tools\AllanTest.bat).
-1. Robot lying flat on a solid table, powered (USB or full battery), PC plugged in.
-2. Close the Map Controller and Robot Driver (telemetry goes to the last sender).
-3. Press Enter for 3 h (or type hours). The PC is kept awake; don't touch the table.
+1. Robot lying flat on a solid table, plugged into the PC by USB (a data cable, not charge-only), PC plugged in.
+2. Close the Map Controller and Robot Driver.
+3. Press Enter for 3 h (or type hours). The PC is kept awake; don't touch the robot, cable or table.
 4. At the end it runs Tools\allan.py, prints ARW + BI per axis and opens Logs\allan-<date>.png.
+If data stops, the window shows "NO DATA from the robot" in red and keeps retrying.
 Ctrl+C stops early and still analyses what was recorded (less than 1 h gives no reliable BI).
 Afterwards the motors are off: send M 1 or restart the robot.
+
+### Result (2026-12-16, 3 h over USB, ASM330LHH at 224 Hz, robot lying still)
+![Allan deviation](Results/allan-2026-12-16.png)
+
+| | X | Y | Z (heading) |
+|---|---|---|---|
+| Angle random walk (noise) | 0.33 deg/sqrt(h) | 0.28 deg/sqrt(h) | 0.21 deg/sqrt(h) |
+| Bias instability (drift floor) | 3.0 deg/h | 1.25 deg/h | 2.4 deg/h |
+| Best averaging time | ~6 min | ~22 min | ~2 min |
+
+- 3.00 h recorded, 0.001 % packets lost. The first 11 min were left out: the robot was bumped right after the start.
+- Temperature 22.6 -> 23.2 C warm-up in the first ~25 min, then within +-0.2 C.
+- Noise is close to the datasheet; drift 1-3 deg/h. Balancing is not affected (the accelerometer corrects pitch/roll);
+  only heading drifts freely, ~2.4 deg/h, small next to wheel slip and turn errors.
+- Small ~10 Hz vibration visible on X only (bump at tau 0.02-0.05 s), too small to matter.
+- Earlier tries over Wi-Fi lost 35-41 % of the data and broke off when the hotspot or the PC's network changed;
+  the 1.45 h Wi-Fi run gave the same noise (0.16-0.25 deg/sqrt(h)), which is why the test now records over USB.
+- Next: let the robot warm up ~20 min before precise runs, learn the temperature coefficient
+  (it is still 0), and blend wheel-encoder heading with the gyro heading.
+
+## Wi-Fi (2026-12-16)
+The robot joins the home Wi-Fi first and falls back to the phone hotspot after 20 s (WIFI_SSID2 in secrets.h).
+All PC tools find it by name: balancebot.local.
