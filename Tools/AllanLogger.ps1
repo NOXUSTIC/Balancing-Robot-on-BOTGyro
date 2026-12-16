@@ -3,7 +3,9 @@
 # Before: robot lying completely still on a solid surface, motors off.
 # Close the Map Controller first. Keeps the PC awake while recording.
 # Output: Logs\allan-<date>.txt (raw packets), analyse with Tools\allan.py.
-param([double]$Hours = 3, [string]$Address = "10.232.191.246")
+# If the robot stops sending (power or Wi-Fi lost) it warns in red and keeps
+# asking the robot to resume; a short network glitch does not end the test.
+param([double]$Hours = 3, [string]$Address = "balancebot.local")
 . "$PSScriptRoot\RobotLink.ps1"
 
 Add-Type -Namespace Win32 -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
@@ -15,31 +17,59 @@ $file = Join-Path $logDir ("allan-{0}.txt" -f (Get-Date -Format "yyyy-MM-dd_HHmm
 $w = New-Object IO.StreamWriter($file, $false, [Text.Encoding]::ASCII)
 $w.WriteLine("# start $(Get-Date -Format o)  hours $Hours")
 
-$r = New-RobotLink -Address $Address
+$script:r = New-RobotLink -Address $Address
+function Send-Robot([string]$text) {
+  # a failed send (Wi-Fi reconnect, address change) re-opens the link instead of ending the test
+  try { $script:r.WriteLine($text) }
+  catch {
+    try { $script:r.Close() } catch {}
+    try { $script:r = New-RobotLink -Address $Address; $script:r.WriteLine($text) } catch {}
+  }
+}
+function Read-Robot { try { $script:r.ReadExisting() } catch { "" } }
+
 Start-Sleep -Milliseconds 300
-$r.WriteLine("M 0"); Start-Sleep -Milliseconds 300
-$r.WriteLine("AV 1")
-$t0 = Get-Date; $lastPing = Get-Date; $lastFlush = Get-Date; $lastReport = Get-Date
-$packets = 0; $buf = ""
+Send-Robot "M 0"; Start-Sleep -Milliseconds 300
+Send-Robot "AV 1"
+$t0 = Get-Date; $lastPing = Get-Date; $lastFlush = Get-Date; $lastReport = Get-Date; $lastData = Get-Date
+$packets = 0; $buf = ""; $gaps = 0
 try {
   while (((Get-Date) - $t0).TotalHours -lt $Hours) {
-    $buf += $r.ReadExisting()
+    $buf += Read-Robot
     while ($buf.Contains("`n")) {
       $i = $buf.IndexOf("`n"); $line = $buf.Substring(0, $i).Trim(); $buf = $buf.Substring($i + 1)
-      if ($line.StartsWith("AV ")) { $w.WriteLine($line); $packets++ }
+      if ($line.StartsWith("AV ")) {
+        if (((Get-Date) - $lastData).TotalSeconds -ge 60) {
+          Write-Host ("{0:HH:mm}  data is coming again" -f (Get-Date)) -ForegroundColor Green
+          $w.WriteLine("# " + (Get-Date -Format "HH:mm:ss") + " data resumed")
+        }
+        $w.WriteLine($line); $packets++; $lastData = Get-Date
+      }
       elseif ($line.StartsWith("#")) { $w.WriteLine("# " + (Get-Date -Format "HH:mm:ss") + " " + $line) }
     }
-    if (((Get-Date) - $lastPing).TotalSeconds -ge 30) { $r.WriteLine("?"); $lastPing = Get-Date }   # stay the robot's peer
+    if ($buf.Length -gt 100000) { $buf = "" }   # never let a broken line grow forever
+    $quiet = ((Get-Date) - $lastData).TotalSeconds
+    if (((Get-Date) - $lastPing).TotalSeconds -ge 30) {
+      if ($quiet -ge 60) { Send-Robot "AV 1" } else { Send-Robot "?" }   # stay the robot's peer / ask it to resume
+      $lastPing = Get-Date
+    }
+    if ($quiet -ge 60 -and [int][math]::Floor($quiet / 60) -gt $gaps) {
+      $gaps = [int][math]::Floor($quiet / 60)
+      if ($gaps -eq 1 -or $gaps % 5 -eq 0) {
+        Write-Host ("{0:HH:mm}  NO DATA from the robot for {1} min - check its power and Wi-Fi (still trying)" -f (Get-Date), $gaps) -ForegroundColor Red
+        $w.WriteLine("# " + (Get-Date -Format "HH:mm:ss") + " no data for $gaps min")
+      }
+    } elseif ($quiet -lt 60) { $gaps = 0 }
     if (((Get-Date) - $lastFlush).TotalSeconds -ge 10) { $w.Flush(); $lastFlush = Get-Date }
     if (((Get-Date) - $lastReport).TotalMinutes -ge 10) {
-      "{0:HH:mm}  {1:N0} min recorded, {2:N0} packets" -f (Get-Date), ((Get-Date) - $t0).TotalMinutes, $packets
+      "{0:HH:mm}  {1:N0} min recorded, {2} packets" -f (Get-Date), ((Get-Date) - $t0).TotalMinutes, $packets
       $lastReport = Get-Date
     }
     Start-Sleep -Milliseconds 20
   }
 } finally {
-  $r.WriteLine("AV 0"); Start-Sleep -Milliseconds 300
-  $r.Close()
+  Send-Robot "AV 0"; Start-Sleep -Milliseconds 300
+  try { $script:r.Close() } catch {}
   $w.WriteLine("# end $(Get-Date -Format o)  packets $packets")
   $w.Close()
   [void][Win32.Power]::SetThreadExecutionState([uint32]2147483648)   # allow sleep again
