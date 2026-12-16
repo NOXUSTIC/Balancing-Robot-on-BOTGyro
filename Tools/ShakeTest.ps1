@@ -2,7 +2,7 @@
 #   & .\ShakeTest.ps1 -Seconds 30                 # measure as-is
 #   & .\ShakeTest.ps1 -Seconds 20 -Cmds "KD 0.35"  # change a setting, settle 3 s, then measure
 # Close the Map Controller first (it would take the telemetry).
-param([int]$Seconds = 30, [string[]]$Cmds = @(), [string]$Address = "10.232.191.246", [string]$Csv = "")
+param([int]$Seconds = 30, [string[]]$Cmds = @(), [string]$Address = "balancebot.local", [string]$Csv = "")
 . "$PSScriptRoot\RobotLink.ps1"
 $r = New-RobotLink -Address $Address
 Start-Sleep -Milliseconds 300
