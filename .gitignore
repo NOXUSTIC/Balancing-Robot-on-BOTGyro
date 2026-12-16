@@ -1,0 +1,10 @@
+# Wi-Fi and OTA passwords - never commit
+secrets.h
+
+# raw gyro recordings (large, regenerate with Tools/AllanTest.bat)
+Logs/
+
+# build output
+build/
+*.bin
+*.elf
