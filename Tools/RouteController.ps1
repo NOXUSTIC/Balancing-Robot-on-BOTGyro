@@ -5,7 +5,7 @@
 #   M motors off/on, R record on/off, P replay the loaded route, Esc stop replay.
 #
 # Map: start = (0,0), robot facing UP. Grid squares are 10 cm.
-param([string] $Address = "10.232.191.246")
+param([string] $Address = "balancebot.local")
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\RobotLink.ps1"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
