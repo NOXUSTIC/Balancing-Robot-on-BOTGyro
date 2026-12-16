@@ -1,5 +1,5 @@
 # Wi-Fi and OTA passwords - never commit
-secrets.h
+secrets.h*
 
 # raw gyro recordings (large, regenerate with Tools/AllanTest.bat)
 Logs/
