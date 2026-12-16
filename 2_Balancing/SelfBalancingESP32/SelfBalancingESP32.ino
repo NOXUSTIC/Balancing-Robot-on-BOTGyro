@@ -86,6 +86,12 @@ uint32_t spSaveMs = 0, handStillMs = 0;
 #ifndef OTA_PASS
 #define OTA_PASS ""
 #endif
+#ifndef WIFI_SSID2                    // optional backup network, tried when the first one is gone
+#define WIFI_SSID2 ""
+#endif
+#ifndef WIFI_PASS2
+#define WIFI_PASS2 ""
+#endif
 const char*    NET_HOSTNAME = "balancebot";   // OTA / mDNS name: balancebot.local
 const uint16_t NET_PORT     = 4210;           // UDP telemetry + commands
 
@@ -93,6 +99,10 @@ WiFiUDP   udp;
 IPAddress peerIp;                // the PC that last sent us a command
 uint16_t  peerPort = 0;
 bool      netStarted = false;
+bool      wifiUp = false;           // connected right now (to print changes once)
+uint8_t   wifiNet = 0;              // 0 = WIFI_SSID, 1 = WIFI_SSID2
+uint32_t  wifiTryMs = 0;            // when the current connection attempt started
+void wifiBegin(uint8_t n);
 bool      otaActive  = false;    // motors are held off during an OTA upload
 bool      motorsEnabled = true;  // "M 0" = motors off (e.g. to find SETPOINT by hand)
 char      udpIn[96];
@@ -323,13 +333,36 @@ void startWiFi() {
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(NET_HOSTNAME);
   WiFi.setSleep(false);              // no power-save naps: steadier timing
-  WiFi.begin(WIFI_SSID, WIFI_PASS);  // connects in the background
-  Out.printf("#wifi: connecting to '%s'...\n", WIFI_SSID);
+  wifiBegin(0);
+}
+
+// Start connecting to network 0 (WIFI_SSID) or 1 (WIFI_SSID2). Returns at once.
+void wifiBegin(uint8_t n) {
+  wifiNet = (n == 1 && strlen(WIFI_SSID2) > 0) ? 1 : 0;
+  const char* ssid = wifiNet ? WIFI_SSID2 : WIFI_SSID;
+  WiFi.begin(ssid, wifiNet ? WIFI_PASS2 : WIFI_PASS);   // connects in the background
+  wifiTryMs = millis();
+  Out.printf("#wifi: connecting to '%s'...\n", ssid);
 }
 
 // Called every loop. Never blocks.
 void netService() {
-  if (WiFi.status() != WL_CONNECTED) return;
+  if (strlen(WIFI_SSID) == 0) return;
+  if (WiFi.status() != WL_CONNECTED) {
+    // Not connected for 20 s (never joined, or the network went away):
+    // try the other network, so the robot follows whichever one is up.
+    if (wifiUp) { wifiUp = false; wifiTryMs = millis(); Out.println(F("#wifi: connection lost")); }
+    if (millis() - wifiTryMs > 20000) {
+      WiFi.disconnect();
+      wifiBegin(wifiNet == 0 ? 1 : 0);
+    }
+    return;
+  }
+  if (!wifiUp) {
+    wifiUp = true;
+    if (netStarted) Out.printf("#wifi: connected to '%s', IP %s\n", WiFi.SSID().c_str(),
+                               WiFi.localIP().toString().c_str());
+  }
   if (!netStarted) {
     netStarted = true;
     udp.begin(NET_PORT);
@@ -345,7 +378,7 @@ void netService() {
       Out.printf("#ota: error %u\n", (unsigned)e);
     });
     ArduinoOTA.begin();
-    Out.printf("#wifi: connected, IP %s  (OTA name %s, UDP port %u)\n",
+    Out.printf("#wifi: connected to '%s', IP %s  (OTA name %s, UDP port %u)\n", WiFi.SSID().c_str(),
                WiFi.localIP().toString().c_str(), NET_HOSTNAME, NET_PORT);
   }
   ArduinoOTA.handle();
