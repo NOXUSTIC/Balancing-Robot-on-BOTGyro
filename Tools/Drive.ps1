@@ -8,10 +8,10 @@
 #   U             stand up (kick-up) - only when it's lying on its back/front
 #   Q or Esc      quit (stops the robot first)
 #
-# Run:  powershell -ExecutionPolicy Bypass -File Drive.ps1 -Address 10.232.191.246
+# Run:  powershell -ExecutionPolicy Bypass -File Drive.ps1 -Address balancebot.local
 # Keys are only read while THIS window is in front.
 param(
-  [string] $Address = "10.232.191.246",
+  [string] $Address = "balancebot.local",
   [string] $Port = ""
 )
 $ErrorActionPreference = "Stop"
