@@ -5,8 +5,17 @@
 # Output: Logs\allan-<date>.txt (raw packets), analyse with Tools\allan.py.
 # If the robot stops sending (power or Wi-Fi lost) it warns in red and keeps
 # asking the robot to resume; a short network glitch does not end the test.
-param([double]$Hours = 3, [string]$Address = "balancebot.local")
+# Records over the USB cable when the robot is plugged in (no data lost),
+# otherwise over Wi-Fi. -Wifi forces Wi-Fi, -Port COM12 picks the USB port.
+param([double]$Hours = 3, [string]$Address = "balancebot.local", [string]$Port = "", [switch]$Wifi)
 . "$PSScriptRoot\RobotLink.ps1"
+
+if (-not $Wifi -and -not $Port) {
+  $Port = [IO.Ports.SerialPort]::GetPortNames() | Where-Object { $_ -ne "COM3" } | Select-Object -First 1
+}
+$useUsb = [bool]$Port
+$avStart = if ($useUsb) { "AV 2" } else { "AV 1" }
+function Open-Robot { if ($useUsb) { New-RobotLink -Port $Port } else { New-RobotLink -Address $Address } }
 
 Add-Type -Namespace Win32 -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
 [void][Win32.Power]::SetThreadExecutionState([uint32]2147483649)   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED: no sleep
@@ -17,20 +26,21 @@ $file = Join-Path $logDir ("allan-{0}.txt" -f (Get-Date -Format "yyyy-MM-dd_HHmm
 $w = New-Object IO.StreamWriter($file, $false, [Text.Encoding]::ASCII)
 $w.WriteLine("# start $(Get-Date -Format o)  hours $Hours")
 
-$script:r = New-RobotLink -Address $Address
+$script:r = Open-Robot
+Write-Host ("Recording over {0}" -f $(if ($useUsb) { "USB ($Port)" } else { "Wi-Fi ($Address)" }))
 function Send-Robot([string]$text) {
   # a failed send (Wi-Fi reconnect, address change) re-opens the link instead of ending the test
   try { $script:r.WriteLine($text) }
   catch {
     try { $script:r.Close() } catch {}
-    try { $script:r = New-RobotLink -Address $Address; $script:r.WriteLine($text) } catch {}
+    try { $script:r = Open-Robot; $script:r.WriteLine($text) } catch {}
   }
 }
 function Read-Robot { try { $script:r.ReadExisting() } catch { "" } }
 
 Start-Sleep -Milliseconds 300
 Send-Robot "M 0"; Start-Sleep -Milliseconds 300
-Send-Robot "AV 1"
+Send-Robot $avStart
 $t0 = Get-Date; $lastPing = Get-Date; $lastFlush = Get-Date; $lastReport = Get-Date; $lastData = Get-Date
 $packets = 0; $buf = ""; $gaps = 0
 try {
@@ -50,7 +60,7 @@ try {
     if ($buf.Length -gt 100000) { $buf = "" }   # never let a broken line grow forever
     $quiet = ((Get-Date) - $lastData).TotalSeconds
     if (((Get-Date) - $lastPing).TotalSeconds -ge 30) {
-      if ($quiet -ge 60) { Send-Robot "AV 1" } else { Send-Robot "?" }   # stay the robot's peer / ask it to resume
+      if ($quiet -ge 60) { Send-Robot $avStart } else { Send-Robot "?" }   # stay the robot's peer / ask it to resume
       $lastPing = Get-Date
     }
     if ($quiet -ge 60 -and [int][math]::Floor($quiet / 60) -gt $gaps) {
