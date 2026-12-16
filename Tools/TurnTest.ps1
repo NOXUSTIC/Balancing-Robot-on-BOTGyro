@@ -2,7 +2,7 @@
 #   & .\TurnTest.ps1                         # test as-is
 #   & .\TurnTest.ps1 -Name YX -Values "-0.03","-0.04"   # sweep a live setting
 # Needs space around the robot. Close the Map Controller first.
-param([string]$Name = "", [string[]]$Values = @(""), [string]$Address = "10.232.191.246")
+param([string]$Name = "", [string[]]$Values = @(""), [string]$Address = "balancebot.local")
 . "$PSScriptRoot\RobotLink.ps1"
 $r = New-RobotLink -Address $Address; Start-Sleep 1
 function Get-Tel {
