@@ -218,7 +218,9 @@ uint32_t imuSaveMs    = 0;
 // Allan-variance logging ("AV 1" / "AV 0"): every raw gyro sample goes to the
 // PC over UDP, 20 per packet: "AV <seq> <micros> <temp x100> x,y,z;x,y,z;..."
 // with rates in units of 0.0001 dps. Needs the motors off (M 0).
-bool     allanOn = false, allanBtWas = false;
+// "AV 2" sends the same packets over the USB cable instead (no Wi-Fi losses);
+// the 10 Hz telemetry lines pause meanwhile to leave room on the serial link.
+bool     allanOn = false, allanBtWas = false, avSerial = false;
 uint32_t avSeq = 0;
 uint8_t  avN = 0;
 int      avLen = 0;
@@ -233,7 +235,9 @@ void allanSample() {
                     lroundf(gyro.getRawZ() * 10000.0f));
   if (++avN >= 20) {
     avPkt[avLen++] = '\n';
-    if (peerPort && WiFi.status() == WL_CONNECTED) {
+    if (avSerial) {
+      Serial.write((const uint8_t*)avPkt, avLen);
+    } else if (peerPort && WiFi.status() == WL_CONNECTED) {
       udp.beginPacket(peerIp, peerPort);
       udp.write((const uint8_t*)avPkt, avLen);
       udp.endPacket();
@@ -408,6 +412,7 @@ void startKick() {
 }
 
 void setup() {
+  Serial.setTxBufferSize(2048);    // room for a whole Allan packet without blocking the loop
   Serial.begin(115200);
   startWiFi();
 
@@ -607,7 +612,7 @@ void loop() {
   }
 
   // ---- telemetry for tuning (~10 Hz, Serial Plotter format) ----
-  if (millis() - lastTelemetryMs >= 100) {
+  if (millis() - lastTelemetryMs >= 100 && !(allanOn && avSerial)) {
     lastTelemetryMs = millis();
     long l, r;
     readEncoders(l, r);
@@ -746,8 +751,9 @@ void handleTuneLine(char* line) {
       if (motorsEnabled) { Out.println(F("#error: AV needs the motors off first (M 0)")); return; }
       allanBtWas = biasTracking;
       gyro.enableBiasTracking(false);        // measure the sensor, not the tracker
-      avSeq = 0; avN = 0; allanOn = true;
-      Out.printf("#av: streaming raw gyro, %u Hz, temp %.2f C\n", gyro.getSampleRate(), gyro.getTemperature());
+      avSeq = 0; avN = 0; allanOn = true; avSerial = (value == 2);
+      Out.printf("#av: streaming raw gyro over %s, %u Hz, temp %.2f C\n", avSerial ? "USB" : "Wi-Fi",
+                 gyro.getSampleRate(), gyro.getTemperature());
     } else {
       allanOn = false;
       gyro.enableBiasTracking(allanBtWas);
