@@ -13,8 +13,32 @@ SAMPLES_PER_PACKET = 20
 
 
 def load(path):
-    seqs, micros, temps, rates = [], [], [], []
+    """Load the longest stretch of packets. If the robot restarted mid-test its
+    sequence numbers start again from 0, so the log is split at each restart."""
+    segments, cur = [], ([], [], [], [])
+    last = None
     for line in open(path, encoding="ascii", errors="ignore"):
+        if not line.startswith("AV "):
+            continue
+        try:
+            seq = int(line.split(" ", 2)[1])
+        except (ValueError, IndexError):
+            continue
+        if last is not None and seq < last - 500:          # robot restarted
+            segments.append(cur); cur = ([], [], [], [])
+        last = seq
+        cur[0].append(line)
+    segments.append(cur)
+    best = max(segments, key=lambda s: len(s[0]))
+    if len(segments) > 1:
+        print(f"  robot restarted {len(segments) - 1}x during the log; using the longest stretch "
+              f"({len(best[0])} of {sum(len(s[0]) for s in segments)} packets)")
+    return parse(best[0])
+
+
+def parse(lines):
+    seqs, micros, temps, rates = [], [], [], []
+    for line in lines:
         if not line.startswith("AV "):
             continue
         parts = line.split(" ", 4)
