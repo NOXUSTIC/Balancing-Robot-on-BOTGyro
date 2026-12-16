@@ -367,6 +367,24 @@ Afterwards the motors are off: send M 1 or restart the robot.
 - Next: let the robot warm up ~20 min before precise runs, learn the temperature coefficient
   (it is still 0), and blend wheel-encoder heading with the gyro heading.
 
+## 2026-12-17 Setpoint reset + turn test re-run
+- The saved SETPOINT had become -11.9 deg (an accidental hand start: holding the robot still at an angle for 1.5 s
+  makes it take that angle as SETPOINT and save it). The robot leaned, ran off and browned out.
+  Fixed with SP -3.5; the auto-setpoint then settled and saved **+1.9 deg** (the balance point moved after the
+  battery was taken off and refitted on Dec 16). It then held its spot within ~5 cm.
+- Turn test (Tools\TurnTest.ps1, four 90 deg turns per run, three runs per setting, in rotating order).
+  "No correction" cancels the stored level calibration in software (YX +0.0246 = the 1.41 deg mount roll)
+  instead of erasing it.
+
+| Setting | Run 1 | Run 2 | Run 3 | Average centre drift per 90 deg | Left wheel share |
+|---|---|---|---|---|---|
+| No correction (YX +0.0246) | 4.3 cm | 4.0 cm | 5.0 cm | **4.4 cm** | 29-33 % |
+| Level calibration only (YX 0) | 1.9 cm | 1.4 cm | 2.9 cm | **2.1 cm** | 38-44 % |
+| Calibration + fine-tune (YX -0.0104, kept) | -0.1 cm | 0.1 cm | 0.6 cm | **0.2 cm** | 48-50 % |
+
+Heading error within 0.1-1.3 deg of 90 in all runs. The calibration alone halves the drift; with the fine-tune
+it is ~95 % lower and the robot turns on the spot with both wheels sharing the turn evenly.
+
 ## Wi-Fi (2026-12-16)
 The robot joins the home Wi-Fi first and falls back to the phone hotspot after 20 s (WIFI_SSID2 in secrets.h).
 All PC tools find it by name: balancebot.local.
